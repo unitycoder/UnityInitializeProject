@@ -19,7 +19,7 @@ namespace UnityLauncherProTools
         // settings
         static string[] folders = new string[] { "Fonts", "Materials", "Models", "Prefabs", "Scenes", "Scripts", "Shaders", "Settings", "Sounds", "Textures" };
 
-        static Dictionary<string, string> addPackages = new Dictionary<string, string>() { { "com.unity.ide.visualstudio", "2.0.28" }, { "com.unity.ugui", null } };
+        static Dictionary<string, string> addPackages = new Dictionary<string, string>() { { "com.unity.ide.visualstudio", "2.0.29" }, { "com.unity.ugui", null } };
         static string[] blackListedPackages = new string[] { "com.unity.modules.unityanalytics", "com.unity.modules.director", "com.unity.collab-proxy", "com.unity.ide.rider", "com.unity.ide.vscode", "com.unity.test-framework", "com.unity.timeline", "com.unity.visualscripting", "com.unity.multiplayer.center" };
 
         static InitializeProject window;
@@ -28,6 +28,8 @@ namespace UnityLauncherProTools
 
         const string PendingPackagesKey = "InitializeProject_PendingPackages";
         const string PendingURPKey = "InitializeProject_PendingURP";
+        const string PendingInputKey = "InitializeProject_PendingInput";
+        const string PendingInputPreparedKey = "InitializeProject_InputPrepared";
         const string PendingDeleteKey = "InitializeProject_PendingDelete";
         const string PendingAddsKey = "InitializeProject_PendingAdds";
         const string PendingRemovalsKey = "InitializeProject_PendingRemovals";
@@ -45,6 +47,7 @@ namespace UnityLauncherProTools
         static bool createFolders = true;
         static bool updatePackages = true;
         static bool useURP = false;
+        static bool useNewInputSystem = false;
 
         static bool importAssets = false;
         static bool addEssentials = false;
@@ -87,6 +90,7 @@ namespace UnityLauncherProTools
             Checkbox("Create Folders", "Common folders: Scripts, Scenes, Textures..", ref createFolders);
             Checkbox("Update Packages", "Adds and removes packages from manifest.json", ref updatePackages);
             Checkbox("Use URP", "Setup Universal Render Pipeline", ref useURP);
+            Checkbox("Use New Input System", "Install Input System, copy default actions and activate the new backend at the very end", ref useNewInputSystem);
             Checkbox("Import Assets", "Imports selected assets from the list below", ref importAssets);
 #if UNITY_6000_3_OR_NEWER
             Checkbox("Add Essentials Package", "https://github.com/unitycoder/UnityEditorEssentials.git", ref addEssentials);
@@ -291,12 +295,14 @@ namespace UnityLauncherProTools
             // TODO adjust quality settings (but only in mobile? add toggle: webgl/mobile/windows)
 
             // Package changes may reload scripts, so keep the setup state in SessionState.
-            bool installPackages = updatePackages || useURP;
+            bool installPackages = updatePackages || useURP || useNewInputSystem;
 #if UNITY_6000_3_OR_NEWER
             installPackages |= addEssentials;
 #endif
             SessionState.SetBool(PendingPackagesKey, installPackages);
             SessionState.SetBool(PendingURPKey, useURP);
+            SessionState.SetBool(PendingInputKey, useNewInputSystem);
+            SessionState.SetBool(PendingInputPreparedKey, false);
             SessionState.SetBool(PendingDeleteKey, deleteFile);
             SessionState.SetBool(PendingURPConfiguredKey, false);
             SessionState.SetFloat(PendingURPMoveStartKey, -1f);
@@ -428,6 +434,7 @@ public class StopPlaymode
             importAssets = EditorPrefs.GetBool(id + "importAssets", true);
             addEssentials = EditorPrefs.GetBool(id + "addEssentials", false);
             useURP = EditorPrefs.GetBool(id + "useURP", false);
+            useNewInputSystem = EditorPrefs.GetBool(id + "useNewInputSystem", false);
             //gitPackagesList = EditorPrefs.GetString(id + "gitPackagesList", "");
             var listOfAssets = EditorPrefs.GetString(id + "listOfAssets", "");
             var checkedState = EditorPrefs.GetString(id + "checkedState", "");
@@ -485,6 +492,7 @@ public class StopPlaymode
             EditorPrefs.SetBool(id + "importAssets", importAssets);
             EditorPrefs.SetBool(id + "addEssentials", addEssentials);
             EditorPrefs.SetBool(id + "useURP", useURP);
+            EditorPrefs.SetBool(id + "useNewInputSystem", useNewInputSystem);
 
             //EditorPrefs.SetString(id + "gitPackagesList", gitPackagesList);
         }
@@ -540,6 +548,7 @@ public class StopPlaymode
                 : new List<string>();
 
             if (useURP) packagesToAdd.Add("com.unity.render-pipelines.universal");
+            if (useNewInputSystem) packagesToAdd.Add("com.unity.inputsystem");
 #if UNITY_6000_3_OR_NEWER
             if (addEssentials) packagesToAdd.Add("https://github.com/unitycoder/UnityEditorEssentials.git");
 #endif
@@ -632,6 +641,8 @@ public class StopPlaymode
         {
             SessionState.SetBool(PendingPackagesKey, false);
             SessionState.SetBool(PendingURPKey, false);
+            SessionState.SetBool(PendingInputKey, false);
+            SessionState.SetBool(PendingInputPreparedKey, false);
             SessionState.SetBool(PendingDeleteKey, false);
             SessionState.SetBool(PendingURPConfiguredKey, false);
             SessionState.SetFloat(PendingURPMoveStartKey, -1f);
@@ -697,6 +708,22 @@ public class StopPlaymode
                     if (elapsed < 10f) return;
                     Debug.LogWarning("URP default assets were not both available for relocation. Any missing assets were left unchanged.");
                 }
+            }
+
+            // Import the actions in a separate editor update. Asset import may trigger a reload.
+            if (SessionState.GetBool(PendingInputKey, false) && !SessionState.GetBool(PendingInputPreparedKey, false))
+            {
+                try
+                {
+                    CopyDefaultInputActions();
+                    SessionState.SetBool(PendingInputPreparedKey, true);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError("Input System actions setup failed: " + ex);
+                    CancelPendingSetup();
+                }
+                return;
             }
 
             FinishSetup();
@@ -877,11 +904,94 @@ public class StopPlaymode
             return renderer;
         }
 
+        // Prefer the registered package location, which works regardless of the PackageCache hash.
+        // The second path is used by older Input System package versions.
+        static void CopyDefaultInputActions()
+        {
+            const string destination = "Assets/Settings/DefaultInputActions.inputactions";
+            if (!AssetDatabase.IsValidFolder("Assets/Settings")) AssetDatabase.CreateFolder("Assets", "Settings");
+            string destinationFile = Path.Combine(Application.dataPath, "Settings", "DefaultInputActions.inputactions");
+            if (File.Exists(destinationFile))
+            {
+                Debug.Log("Keeping existing Input Actions asset: " + destination);
+                return;
+            }
+
+            var package = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().FirstOrDefault(p => p.name == "com.unity.inputsystem");
+            if (package == null || string.IsNullOrEmpty(package.resolvedPath)) throw new InvalidOperationException("Input System package is not registered yet.");
+
+            string[] candidates =
+            {
+                Path.Combine(package.resolvedPath, "InputSystem", "Runtime", "Plugins", "PlayerInput", "DefaultInputActions.inputactions"),
+                Path.Combine(package.resolvedPath, "InputSystem", "Plugins", "PlayerInput", "DefaultInputActions.inputactions")
+            };
+            string source = candidates.FirstOrDefault(File.Exists);
+            if (source == null) source = Directory.GetFiles(package.resolvedPath, "DefaultInputActions.inputactions", SearchOption.AllDirectories).FirstOrDefault();
+            if (source == null) throw new FileNotFoundException("DefaultInputActions.inputactions was not found in the installed Input System package", package.resolvedPath);
+
+            File.Copy(source, destinationFile);
+            AssetDatabase.ImportAsset(destination, ImportAssetOptions.ForceSynchronousImport);
+            Debug.Log("Copied Input System actions: " + destination);
+        }
+
+        // Find the actual serialized PlayerSettings object. Unity 6 build profiles can
+        // have their own PlayerSettings, which override the project's global settings.
+        static List<SerializedProperty> GetActiveInputHandlerProperties()
+        {
+            var settings = new List<PlayerSettings>();
+#if UNITY_6000_0_OR_NEWER
+            var profileType = typeof(UnityEditor.Build.Profile.BuildProfile);
+            var globalField = profileType.GetField("s_GlobalPlayerSettings", BindingFlags.Static | BindingFlags.NonPublic);
+            var globalSettings = globalField != null ? globalField.GetValue(null) as PlayerSettings : null;
+            if (globalSettings != null) settings.Add(globalSettings);
+
+            var activeProfile = UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile();
+            if (activeProfile != null)
+            {
+                var overrideField = profileType.GetField("m_PlayerSettings", BindingFlags.Instance | BindingFlags.NonPublic);
+                var profileSettings = overrideField != null ? overrideField.GetValue(activeProfile) as PlayerSettings : null;
+                if (profileSettings != null && !settings.Contains(profileSettings)) settings.Add(profileSettings);
+            }
+#endif
+            if (settings.Count == 0)
+            {
+                var fallback = Resources.FindObjectsOfTypeAll<PlayerSettings>().FirstOrDefault();
+                if (fallback != null) settings.Add(fallback);
+            }
+
+            var properties = new List<SerializedProperty>();
+            foreach (var setting in settings)
+            {
+                var serialized = new SerializedObject(setting);
+                var property = serialized.FindProperty("activeInputHandler");
+                if (property == null) throw new InvalidOperationException("Cannot find PlayerSettings.activeInputHandler.");
+                properties.Add(property);
+            }
+            if (properties.Count == 0) throw new InvalidOperationException("Cannot locate Unity's PlayerSettings object.");
+            return properties;
+        }
+
         static void FinishSetup()
         {
             bool shouldDelete = SessionState.GetBool(PendingDeleteKey, false);
+            bool enableNewInput = SessionState.GetBool(PendingInputKey, false);
+            List<SerializedProperty> inputProperties = null;
+            try
+            {
+                // Validate this BEFORE deleting the initializer. The actual change is last.
+                if (enableNewInput) inputProperties = GetActiveInputHandlerProperties();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("Could not prepare Input System backend: " + ex);
+                CancelPendingSetup();
+                return;
+            }
+
             SessionState.SetBool(PendingPackagesKey, false);
             SessionState.SetBool(PendingURPKey, false);
+            SessionState.SetBool(PendingInputKey, false);
+            SessionState.SetBool(PendingInputPreparedKey, false);
             SessionState.SetBool(PendingDeleteKey, false);
             SessionState.SetBool(PendingURPConfiguredKey, false);
             SessionState.SetFloat(PendingURPMoveStartKey, -1f);
@@ -889,23 +999,37 @@ public class StopPlaymode
             SessionState.EraseString(PendingRemovalsKey);
             EditorApplication.update -= CompletePendingSetup;
 
-            if (!shouldDelete)
+            bool deletedScript = false;
+            if (shouldDelete)
             {
-                Debug.Log("Initialize Project complete. Script retained for manual testing.");
-                return;
-            }
-
-            EditorApplication.delayCall += () =>
-            {
+                // Remove the launcher-only script before changing input handling.
+                // Refresh after applying the setting, since changing the backend may restart Unity.
                 var scriptPath = Path.Combine(Application.dataPath, "Editor/InitializeProject.cs");
                 if (File.Exists(scriptPath))
                 {
                     File.Delete(scriptPath);
                     if (File.Exists(scriptPath + ".meta")) File.Delete(scriptPath + ".meta");
+                    deletedScript = true;
                     Debug.Log("Deleted initialization script: " + scriptPath);
-                    AssetDatabase.Refresh();
                 }
-            };
+            }
+
+            if (enableNewInput)
+            {
+                // 0 = old, 1 = new, 2 = both. Apply only after ALL previous setup tasks.
+                // Unity may prompt to restart the Editor for this change to take effect.
+                foreach (var property in inputProperties)
+                {
+                    if (property.intValue == 1) continue;
+                    property.intValue = 1;
+                    property.serializedObject.ApplyModifiedProperties();
+                }
+                Debug.Log("Active Input Handling set to Input System Package (New). Restart Unity if prompted.");
+            }
+
+            AssetDatabase.SaveAssets();
+            if (deletedScript) AssetDatabase.Refresh();
+            if (!shouldDelete) Debug.Log("Initialize Project complete. Script retained for manual testing.");
         }
 
         static void StartNextPackageVersionSearch()
