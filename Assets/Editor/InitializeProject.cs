@@ -18,6 +18,7 @@ namespace UnityLauncherProTools
 
         // settings
         static string[] folders = new string[] { "Fonts", "Materials", "Models", "Prefabs", "Scenes", "Scripts", "Shaders", "Settings", "Sounds", "Textures" };
+        static string[] buildFolders = new string[] { "pc", "webl", "android" };
 
         static Dictionary<string, string> addPackages = new Dictionary<string, string>() { { "com.unity.ide.visualstudio", "2.0.29" }, { "com.unity.ugui", null } };
         static string[] blackListedPackages = new string[] { "com.unity.modules.unityanalytics", "com.unity.modules.director", "com.unity.collab-proxy", "com.unity.ide.rider", "com.unity.ide.vscode", "com.unity.test-framework", "com.unity.timeline", "com.unity.visualscripting", "com.unity.multiplayer.center" };
@@ -1102,7 +1103,18 @@ public class StopPlaymode
                     Directory.CreateDirectory(assetsFolder + "/" + folder);
                 }
             }
-        }
+
+            // create build folders to project root
+            var rootFolder = Directory.GetParent(Application.dataPath).FullName;
+            foreach (string folder in buildFolders)
+            {
+                var fullPath = Path.Combine(rootFolder, "Builds", folder);
+                if (!Directory.Exists(fullPath))
+                {
+                    Directory.CreateDirectory(fullPath);
+                }
+            }
+        } // CreateFolders
 
 #if UNITY_2021_2_OR_NEWER
         // NOTE doesnt work?
