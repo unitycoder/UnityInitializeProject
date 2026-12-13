@@ -13,6 +13,7 @@ When starting a new project, you always have to do the same things over and over
 
 - Create common folders (like Scenes, Materials, Prefabs, Scripts..)
 - Colorspace to linear
+- Enable resizable player window
 - Save Main scene
 - Add scene to build settings
 - Set main camera to 0,3,-10
@@ -23,6 +24,9 @@ When starting a new project, you always have to do the same things over and over
 - Remove unwanted packages
 - Add wanted packages
 - NEW: Import your favourite asset store packages (.unitypackage)
+- Optionally set up URP and the new Input System
+
+When installing the Input System, Unity may show its own restart prompt before setup finishes. Choose **Don't Enable** on that prompt; the initializer will enable the Input System and offer to restart after the remaining setup is complete. If you choose **Later** on the final prompt, restart Unity manually before using the new input backend.
 
 *This example script is designed for my own workflows, but you can edit it and use inside Unity or through UnityLauncherPro (when creating new project there).
 

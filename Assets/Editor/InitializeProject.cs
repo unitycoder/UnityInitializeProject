@@ -228,6 +228,7 @@ namespace UnityLauncherProTools
             PlayerSettings.productName = "Project";
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
+            PlayerSettings.resizableWindow = true;
 
             // save scene
             var scenePath = "Assets/Scenes/Main.unity";
@@ -308,7 +309,12 @@ namespace UnityLauncherProTools
             SessionState.SetBool(PendingURPConfiguredKey, false);
             SessionState.SetFloat(PendingURPMoveStartKey, -1f);
 
-            if (installPackages) UpdatePackages();
+            if (installPackages)
+            {
+                EditorApplication.update -= CompletePendingSetup;
+                EditorApplication.update += CompletePendingSetup;
+                UpdatePackages();
+            }
             window.Close();
             if (!installPackages) FinishSetup();
 
@@ -1018,19 +1024,43 @@ public class StopPlaymode
             if (enableNewInput)
             {
                 // 0 = old, 1 = new, 2 = both. Apply only after ALL previous setup tasks.
-                // Unity may prompt to restart the Editor for this change to take effect.
                 foreach (var property in inputProperties)
                 {
                     if (property.intValue == 1) continue;
                     property.intValue = 1;
                     property.serializedObject.ApplyModifiedProperties();
                 }
-                Debug.Log("Active Input Handling set to Input System Package (New). Restart Unity if prompted.");
+                Debug.Log("Active Input Handling set to Input System Package (New).");
             }
 
             AssetDatabase.SaveAssets();
             if (deletedScript) AssetDatabase.Refresh();
             if (!shouldDelete) Debug.Log("Initialize Project complete. Script retained for manual testing.");
+
+            if (enableNewInput)
+            {
+                if (Application.isBatchMode)
+                {
+                    Debug.LogWarning("Restart Unity to finish enabling the Input System.");
+                }
+                else if (EditorUtility.DisplayDialog("Input System setup complete",
+                    "Setup is complete. Restart the Unity Editor to ensure the new Input System is active?",
+                    "Restart", "Later"))
+                {
+                    var restart = typeof(EditorApplication).GetMethod("RestartEditorAndRecompileScripts", BindingFlags.NonPublic | BindingFlags.Static);
+                    if (restart == null)
+                        Debug.LogError("Could not restart Unity automatically. Restart the Editor manually to finish enabling the Input System.");
+                    else
+                    {
+                        try { restart.Invoke(null, null); }
+                        catch (TargetInvocationException ex)
+                        {
+                            Debug.LogError("Could not restart Unity automatically. Restart the Editor manually. " + (ex.InnerException ?? ex));
+                        }
+                    }
+                }
+                else Debug.LogWarning("Restart Unity to finish enabling the Input System.");
+            }
         }
 
         static void StartNextPackageVersionSearch()
