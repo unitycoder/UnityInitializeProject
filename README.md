@@ -20,6 +20,7 @@ When starting a new project, you always have to do the same things over and over
 - Disable sceneview camera Easing & Acceleration
 - Set 3D gizmos size smaller
 - Disable splash screen
+- Show classic build platforms in Unity 6.7 and later
 - Set company name, product name (TODO need to assign these somewhere..)
 - Remove unwanted packages
 - Add wanted packages
