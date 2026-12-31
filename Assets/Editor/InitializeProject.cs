@@ -245,7 +245,7 @@ namespace UnityLauncherProTools
 
 #if UNITY_6000_7_OR_NEWER
             ShowClassicBuildPlatforms();
-            MoveInputSystemActions();
+            PrepareUnity67Assets();
 #endif
 
             // save scene
@@ -1182,6 +1182,43 @@ public class StopPlaymode
                 return;
             }
             (callback.GetValue(null) as Action)?.Invoke();
+        }
+
+        static void PrepareUnity67Assets()
+        {
+            MoveInputSystemActions();
+
+            const string tutorialInfoPath = "Assets/TutorialInfo";
+            if (Directory.Exists(Path.Combine(Application.dataPath, "TutorialInfo")) && !AssetDatabase.DeleteAsset(tutorialInfoPath))
+                Debug.LogError("Failed to delete Unity tutorial assets at " + tutorialInfoPath);
+
+            const string readmePath = "Assets/Readme.asset";
+            if (File.Exists(Path.Combine(Application.dataPath, "Readme.asset")) && !AssetDatabase.DeleteAsset(readmePath))
+                Debug.LogError("Failed to delete Unity readme at " + readmePath);
+
+            const string readmeMetaPath = "Assets/Readme.asset.meta";
+            if (File.Exists(Path.Combine(Application.dataPath, "Readme.asset.meta")) && !AssetDatabase.DeleteAsset(readmeMetaPath))
+                Debug.LogError("Failed to delete Unity readme meta at " + readmeMetaPath);
+
+            const string sampleScenePath = "Assets/Scenes/SampleScene.unity";
+            const string mainScenePath = "Assets/Scenes/Main.unity";
+            string sampleSceneFile = Path.Combine(Application.dataPath, "Scenes", "SampleScene.unity");
+            string mainSceneFile = Path.Combine(Application.dataPath, "Scenes", "Main.unity");
+            if (!File.Exists(sampleSceneFile)) return;
+            if (File.Exists(mainSceneFile))
+            {
+                Debug.LogWarning("Sample scene rename skipped because the destination already exists: " + mainScenePath);
+                return;
+            }
+
+            string error = AssetDatabase.MoveAsset(sampleScenePath, mainScenePath);
+            if (!string.IsNullOrEmpty(error))
+            {
+                Debug.LogError("Failed to rename sample scene " + sampleScenePath + ": " + error);
+                return;
+            }
+
+            Debug.Log("Renamed sample scene to " + mainScenePath);
         }
 
         static void MoveInputSystemActions()
