@@ -245,6 +245,7 @@ namespace UnityLauncherProTools
 
 #if UNITY_6000_7_OR_NEWER
             ShowClassicBuildPlatforms();
+            MoveInputSystemActions();
 #endif
 
             // save scene
@@ -1181,6 +1182,31 @@ public class StopPlaymode
                 return;
             }
             (callback.GetValue(null) as Action)?.Invoke();
+        }
+
+        static void MoveInputSystemActions()
+        {
+            const string sourcePath = "Assets/InputSystem_Actions.inputactions";
+            const string destinationPath = "Assets/Settings/InputSystem_Actions.inputactions";
+            string sourceFile = Path.Combine(Application.dataPath, "InputSystem_Actions.inputactions");
+            string destinationFile = Path.Combine(Application.dataPath, "Settings", "InputSystem_Actions.inputactions");
+
+            if (!File.Exists(sourceFile)) return;
+            if (!AssetDatabase.IsValidFolder("Assets/Settings")) AssetDatabase.CreateFolder("Assets", "Settings");
+            if (File.Exists(destinationFile))
+            {
+                Debug.LogWarning("Input System actions move skipped because the destination already exists: " + destinationPath);
+                return;
+            }
+
+            string error = AssetDatabase.MoveAsset(sourcePath, destinationPath);
+            if (!string.IsNullOrEmpty(error))
+            {
+                Debug.LogError("Failed to move Input System actions " + sourcePath + ": " + error);
+                return;
+            }
+
+            Debug.Log("Moved Input System actions to " + destinationPath);
         }
 #endif
 
