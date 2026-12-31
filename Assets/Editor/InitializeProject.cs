@@ -243,6 +243,10 @@ namespace UnityLauncherProTools
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.resizableWindow = true;
 
+#if UNITY_6000_7_OR_NEWER
+            ShowClassicBuildPlatforms();
+#endif
+
             // save scene
             var scenePath = "Assets/Scenes/Main.unity";
             if (Directory.Exists(scenePath) == false)
@@ -1160,6 +1164,25 @@ public class StopPlaymode
                 }
             }
         } // CreateFolders
+
+#if UNITY_6000_7_OR_NEWER
+        static void ShowClassicBuildPlatforms()
+        {
+            if (!EditorSettings.hideBuildProfileClassicPlatforms) return;
+
+            EditorSettings.hideBuildProfileClassicPlatforms = false;
+
+            // Unity's settings inspector uses this callback to refresh an open Build Profiles window.
+            var type = typeof(EditorSettings).Assembly.GetType("UnityEditor.Build.Profile.BuildProfileModuleUtil");
+            var callback = type != null ? type.GetField("OnEditorSettingsChanged", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) : null;
+            if (callback == null)
+            {
+                Debug.LogWarning("Classic build platforms were enabled, but the Build Profiles window could not be refreshed automatically.");
+                return;
+            }
+            (callback.GetValue(null) as Action)?.Invoke();
+        }
+#endif
 
 #if UNITY_2021_2_OR_NEWER
         // NOTE doesnt work?
