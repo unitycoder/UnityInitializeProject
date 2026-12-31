@@ -48,7 +48,11 @@ namespace UnityLauncherProTools
         static bool createFolders = true;
         static bool updatePackages = true;
         static bool useURP = false;
+        static bool urpInstalled = false;
         static bool useNewInputSystem = false;
+        static bool inputSystemInstalled = false;
+        static bool ShouldSetupURP => useURP && !urpInstalled;
+        static bool ShouldSetupInputSystem => useNewInputSystem && !inputSystemInstalled;
 
         static bool importAssets = false;
         static bool addEssentials = false;
@@ -90,8 +94,17 @@ namespace UnityLauncherProTools
 
             Checkbox("Create Folders", "Common folders: Scripts, Scenes, Textures..", ref createFolders);
             Checkbox("Update Packages", "Adds and removes packages from manifest.json", ref updatePackages);
-            Checkbox("Use URP", "Setup Universal Render Pipeline", ref useURP);
-            Checkbox("Use New Input System", "Install Input System, copy default actions and activate the new backend at the very end", ref useNewInputSystem);
+            EditorGUI.BeginDisabledGroup(urpInstalled);
+            // separate value, so that the saved preference is kept for other projects
+            bool urpToggle = ShouldSetupURP;
+            Checkbox("Use URP", urpInstalled ? "Universal Render Pipeline is already installed" : "Setup Universal Render Pipeline", ref urpToggle);
+            if (!urpInstalled) useURP = urpToggle;
+            EditorGUI.EndDisabledGroup();
+            EditorGUI.BeginDisabledGroup(inputSystemInstalled);
+            bool inputToggle = ShouldSetupInputSystem;
+            Checkbox("Use New Input System", inputSystemInstalled ? "Input System is already installed" : "Install Input System, copy default actions and activate the new backend at the very end", ref inputToggle);
+            if (!inputSystemInstalled) useNewInputSystem = inputToggle;
+            EditorGUI.EndDisabledGroup();
             Checkbox("Import Assets", "Imports selected assets from the list below", ref importAssets);
 #if UNITY_6000_3_OR_NEWER
             Checkbox("Add Essentials Package", "https://github.com/unitycoder/UnityEditorEssentials.git", ref addEssentials);
@@ -297,13 +310,13 @@ namespace UnityLauncherProTools
             // TODO adjust quality settings (but only in mobile? add toggle: webgl/mobile/windows)
 
             // Package changes may reload scripts, so keep the setup state in SessionState.
-            bool installPackages = updatePackages || useURP || useNewInputSystem;
+            bool installPackages = updatePackages || ShouldSetupURP || ShouldSetupInputSystem;
 #if UNITY_6000_3_OR_NEWER
             installPackages |= addEssentials;
 #endif
             SessionState.SetBool(PendingPackagesKey, installPackages);
-            SessionState.SetBool(PendingURPKey, useURP);
-            SessionState.SetBool(PendingInputKey, useNewInputSystem);
+            SessionState.SetBool(PendingURPKey, ShouldSetupURP);
+            SessionState.SetBool(PendingInputKey, ShouldSetupInputSystem);
             SessionState.SetBool(PendingInputPreparedKey, false);
             SessionState.SetBool(PendingDeleteKey, deleteFile);
             SessionState.SetBool(PendingURPConfiguredKey, false);
@@ -441,7 +454,9 @@ public class StopPlaymode
             importAssets = EditorPrefs.GetBool(id + "importAssets", true);
             addEssentials = EditorPrefs.GetBool(id + "addEssentials", false);
             useURP = EditorPrefs.GetBool(id + "useURP", false);
+            urpInstalled = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.unity.render-pipelines.universal") != null;
             useNewInputSystem = EditorPrefs.GetBool(id + "useNewInputSystem", false);
+            inputSystemInstalled = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.unity.inputsystem") != null;
             //gitPackagesList = EditorPrefs.GetString(id + "gitPackagesList", "");
             var listOfAssets = EditorPrefs.GetString(id + "listOfAssets", "");
             var checkedState = EditorPrefs.GetString(id + "checkedState", "");
@@ -554,8 +569,8 @@ public class StopPlaymode
                 ? addPackages.Select(p => string.IsNullOrEmpty(p.Value) ? p.Key : p.Key + "@" + p.Value).ToList()
                 : new List<string>();
 
-            if (useURP) packagesToAdd.Add("com.unity.render-pipelines.universal");
-            if (useNewInputSystem) packagesToAdd.Add("com.unity.inputsystem");
+            if (ShouldSetupURP) packagesToAdd.Add("com.unity.render-pipelines.universal");
+            if (ShouldSetupInputSystem) packagesToAdd.Add("com.unity.inputsystem");
 #if UNITY_6000_3_OR_NEWER
             if (addEssentials) packagesToAdd.Add("https://github.com/unitycoder/UnityEditorEssentials.git");
 #endif
